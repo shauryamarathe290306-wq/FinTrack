@@ -1,17 +1,23 @@
+
 import { useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { Eye, EyeOff, Wallet } from 'lucide-react'
 import { useTheme } from '../context/ThemeContext'
+import { apiRequest } from '../services/api'
 import './Auth.css'
 
 function Login() {
   const [showPassword, setShowPassword] = useState(false)
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState('')
+
   const [formData, setFormData] = useState({
     username_or_email: '',
     password: '',
   })
 
   const { theme, toggleTheme } = useTheme()
+  const navigate = useNavigate()
 
   const handleChange = (event) => {
     const { name, value } = event.target
@@ -22,9 +28,27 @@ function Login() {
     }))
   }
 
-  const handleSubmit = (event) => {
+  const handleSubmit = async (event) => {
     event.preventDefault()
-    console.log('Login form submitted:', formData)
+
+    setError('')
+    setLoading(true)
+
+    try {
+      const data = await apiRequest('/auth/login', {
+        method: 'POST',
+        body: JSON.stringify(formData),
+      })
+
+      localStorage.setItem('access_token', data.access_token)
+      localStorage.setItem('user', JSON.stringify(data.user))
+
+      navigate('/dashboard')
+    } catch (err) {
+      setError(err.message || 'Login failed. Please try again.')
+    } finally {
+      setLoading(false)
+    }
   }
 
   return (
@@ -99,8 +123,18 @@ function Login() {
             </div>
           </div>
 
-          <button type="submit" className="auth-submit-button">
-            Sign In
+          {error && (
+            <p role="alert" style={{ color: '#ef4444', fontSize: '14px' }}>
+              {error}
+            </p>
+          )}
+
+          <button
+            type="submit"
+            className="auth-submit-button"
+            disabled={loading}
+          >
+            {loading ? 'Signing In...' : 'Sign In'}
           </button>
         </form>
 
