@@ -5,6 +5,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.api.auth import router as auth_router
 from app.api.users import router as users_router
 from app.api.transactions import router as transactions_router
+from app.api.budgets import router as budgets_router
 
 app = FastAPI(title="FinTrack API")
 
@@ -28,6 +29,7 @@ app.include_router(users_router)
 
 # Register transaction routes
 app.include_router(transactions_router)
+app.include_router(budgets_router)
 
 
 @app.get("/")

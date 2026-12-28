@@ -1,9 +1,30 @@
 
-import './Settings.css'
+import { useEffect, useState } from 'react'
+import { apiRequest } from '../services/api'
 import { useTheme } from '../context/ThemeContext'
+import './Settings.css'
 
 function Settings() {
   const { theme, setTheme } = useTheme()
+
+  const [user, setUser] = useState(null)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    const fetchUser = async () => {
+      try {
+        const data = await apiRequest('/users/me')
+        setUser(data)
+      } catch (err) {
+        setError(err.message || 'Unable to load account information.')
+      } finally {
+        setLoading(false)
+      }
+    }
+
+    fetchUser()
+  }, [])
 
   return (
     <div className="settings-page">
@@ -17,7 +38,34 @@ function Settings() {
 
       <section className="settings-section">
         <h2>Account Settings</h2>
-        <p>Manage your personal account information.</p>
+        <p>Your registered account information.</p>
+
+        {loading && <p>Loading account information...</p>}
+
+        {error && (
+          <p role="alert" style={{ color: '#ef4444' }}>
+            {error}
+          </p>
+        )}
+
+        {user && (
+          <div className="settings-account-details">
+            <div>
+              <span>Username</span>
+              <strong>{user.username}</strong>
+            </div>
+
+            <div>
+              <span>Email Address</span>
+              <strong>{user.email}</strong>
+            </div>
+
+            <div>
+              <span>Account Status</span>
+              <strong>{user.is_active ? 'Active' : 'Inactive'}</strong>
+            </div>
+          </div>
+        )}
       </section>
 
       <section className="settings-section">

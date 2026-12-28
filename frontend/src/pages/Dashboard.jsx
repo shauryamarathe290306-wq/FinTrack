@@ -1,7 +1,7 @@
 
-
-import { useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { apiRequest } from '../services/api'
 import {
   Chart as ChartJS,
   CategoryScale,
@@ -50,94 +50,117 @@ ChartJS.register(
   Legend,
 )
 
-const summaryCards = [
-  {
-    title: 'Total Balance',
-    amount: '₹45,250',
-    detail: '+12.5% this month',
-    icon: Wallet,
-    color: 'balance',
-  },
-  {
-    title: 'Income',
-    amount: '₹60,000',
-    detail: 'This month',
-    icon: TrendingUp,
-    color: 'income',
-  },
-  {
-    title: 'Expenses',
-    amount: '₹14,750',
-    detail: 'This month',
-    icon: TrendingDown,
-    color: 'expenses',
-  },
-  {
-    title: 'Savings',
-    amount: '₹45,250',
-    detail: 'This month',
-    icon: PiggyBank,
-    color: 'savings',
-  },
-]
-
-const categoryData = [
-  { name: 'Food', amount: '₹423', percentage: 75, icon: Utensils },
-  { name: 'Car', amount: '₹187', percentage: 48, icon: Car },
-  { name: 'Sports', amount: '₹125', percentage: 62, icon: Dumbbell },
-  { name: 'Shopping', amount: '₹57', percentage: 35, icon: ShoppingBag },
-  { name: 'Animals', amount: '₹32', percentage: 25, icon: PawPrint },
-]
-
-const transactions = [
-  {
-    title: 'Groceries',
-    category: 'Food',
-    amount: '- ₹1,500',
-    date: 'Today',
-    type: 'expense',
-    icon: ShoppingCart,
-  },
-  {
-    title: 'College Travel',
-    category: 'Transport',
-    amount: '- ₹450',
-    date: 'Yesterday',
-    type: 'expense',
-    icon: Bus,
-  },
-  {
-    title: 'Monthly Allowance',
-    category: 'Income',
-    amount: '+ ₹5,000',
-    date: '3 days ago',
-    type: 'income',
-    icon: CreditCard,
-  },
-  {
-    title: 'Shopping',
-    category: 'Shopping',
-    amount: '- ₹850',
-    date: '4 days ago',
-    type: 'expense',
-    icon: ShoppingBag,
-  },
-]
-
 const categoryColors = [
   '#9565f5',
   '#b17cf7',
   '#8055df',
   '#c18af5',
   '#6849cf',
+  '#5795e8',
+  '#43b89b',
+  '#e5a44e',
 ]
+
+const categoryIcons = {
+  food: Utensils,
+  'food & dining': Utensils,
+  transport: Bus,
+  travel: Bus,
+  car: Car,
+  property: CreditCard,
+  rent: CreditCard,
+  sports: Dumbbell,
+  'sports & fitness': Dumbbell,
+  shopping: ShoppingBag,
+  animals: PawPrint,
+  pets: PawPrint,
+}
+
+const currency = (amount) =>
+  `₹${Number(amount || 0).toLocaleString('en-IN', {
+    maximumFractionDigits: 2,
+  })}`
+
+const getTransactionDate = (dateString) => {
+  if (!dateString) return null
+
+  const [year, month, day] = dateString.split('-').map(Number)
+
+  if (!year || !month || !day) return null
+
+  return new Date(year, month - 1, day)
+}
+
+const getCategoryIcon = (category) => {
+  return categoryIcons[String(category || '').toLowerCase()] || ShoppingCart
+}
+
+const getDateLabel = (dateString) => {
+  const date = getTransactionDate(dateString)
+
+  if (!date) return 'Unknown date'
+
+  const today = new Date()
+  const yesterday = new Date(today)
+  yesterday.setDate(today.getDate() - 1)
+
+  const isSameDay = (first, second) =>
+    first.getFullYear() === second.getFullYear() &&
+    first.getMonth() === second.getMonth() &&
+    first.getDate() === second.getDate()
+
+  if (isSameDay(date, today)) return 'Today'
+  if (isSameDay(date, yesterday)) return 'Yesterday'
+
+  return date.toLocaleDateString('en-IN', {
+    day: 'numeric',
+    month: 'short',
+  })
+}
 
 function Dashboard() {
   const { theme } = useTheme()
+
   const [profileOpen, setProfileOpen] = useState(false)
+  const [transactions, setTransactions] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    let isMounted = true
+
+    const fetchTransactions = async () => {
+      try {
+        setLoading(true)
+        setError('')
+
+        const data = await apiRequest('/transactions/')
+
+        if (isMounted) {
+          setTransactions(Array.isArray(data) ? data : [])
+        }
+      } catch (err) {
+        if (isMounted) {
+          setError(err.message || 'Unable to load dashboard data.')
+        }
+      } finally {
+        if (isMounted) {
+          setLoading(false)
+        }
+      }
+    }
+
+    fetchTransactions()
+
+    return () => {
+      isMounted = false
+    }
+  }, [])
 
   const isDark = theme === 'dark'
   const today = new Date()
+  const currentMonth = today.getMonth() + 1
+  const currentYear = today.getFullYear()
 
   const formattedDate = today.toLocaleDateString('en-IN', {
     weekday: 'long',
@@ -149,11 +172,6 @@ function Dashboard() {
   const textColor = isDark ? '#a1a8bd' : '#626a82'
   const gridColor = isDark ? '#292d45' : '#e8e9f2'
 
-  const chartFont = {
-    color: textColor,
-    family: 'Inter, sans-serif',
-  }
-
   const chartTooltip = {
     backgroundColor: isDark ? '#20243a' : '#ffffff',
     titleColor: isDark ? '#ffffff' : '#20243a',
@@ -164,12 +182,211 @@ function Dashboard() {
     cornerRadius: 8,
   }
 
+  const dashboardData = useMemo(() => {
+    const validTransactions = transactions.filter((transaction) =>
+      getTransactionDate(transaction.transaction_date)
+    )
+
+    const incomeTransactions = validTransactions.filter(
+      (transaction) => transaction.transaction_type === 'income'
+    )
+
+    const expenseTransactions = validTransactions.filter(
+      (transaction) => transaction.transaction_type === 'expense'
+    )
+
+    const totalIncome = incomeTransactions.reduce(
+      (total, transaction) => total + Number(transaction.amount || 0),
+      0
+    )
+
+    const totalExpenses = expenseTransactions.reduce(
+      (total, transaction) => total + Number(transaction.amount || 0),
+      0
+    )
+
+    const monthlyTransactions = validTransactions.filter((transaction) => {
+      const date = getTransactionDate(transaction.transaction_date)
+
+      return (
+        date.getMonth() + 1 === currentMonth &&
+        date.getFullYear() === currentYear
+      )
+    })
+
+    const monthlyIncome = monthlyTransactions
+      .filter((transaction) => transaction.transaction_type === 'income')
+      .reduce(
+        (total, transaction) => total + Number(transaction.amount || 0),
+        0
+      )
+
+    const monthlyExpenses = monthlyTransactions
+      .filter((transaction) => transaction.transaction_type === 'expense')
+      .reduce(
+        (total, transaction) => total + Number(transaction.amount || 0),
+        0
+      )
+
+    const monthlySavings = monthlyIncome - monthlyExpenses
+
+    const categoryTotals = {}
+
+    monthlyTransactions
+      .filter((transaction) => transaction.transaction_type === 'expense')
+      .forEach((transaction) => {
+        const name = String(transaction.category || 'Other').trim() || 'Other'
+        const key = name.toLowerCase()
+
+        if (!categoryTotals[key]) {
+          categoryTotals[key] = {
+            name,
+            amount: 0,
+          }
+        }
+
+        categoryTotals[key].amount += Number(transaction.amount || 0)
+      })
+
+    const totalCategoryExpenses = Object.values(categoryTotals).reduce(
+      (total, category) => total + category.amount,
+      0
+    )
+
+    const categoryData = Object.values(categoryTotals)
+      .map((category) => ({
+        ...category,
+        percentage:
+          totalCategoryExpenses > 0
+            ? Math.round((category.amount / totalCategoryExpenses) * 100)
+            : 0,
+        icon: getCategoryIcon(category.name),
+      }))
+      .sort((a, b) => b.amount - a.amount)
+
+    const monthlyExpensePercentage =
+      monthlyIncome > 0
+        ? Math.min(Math.round((monthlyExpenses / monthlyIncome) * 100), 100)
+        : 0
+
+    const yearTransactions = validTransactions.filter((transaction) => {
+      const date = getTransactionDate(transaction.transaction_date)
+
+      return date.getFullYear() === currentYear
+    })
+
+    const monthLabels = [
+      'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+      'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+    ]
+
+    const yearlyIncome = Array(12).fill(0)
+    const yearlyExpenses = Array(12).fill(0)
+
+    yearTransactions.forEach((transaction) => {
+      const date = getTransactionDate(transaction.transaction_date)
+      const monthIndex = date.getMonth()
+      const amount = Number(transaction.amount || 0)
+
+      if (transaction.transaction_type === 'income') {
+        yearlyIncome[monthIndex] += amount
+      } else if (transaction.transaction_type === 'expense') {
+        yearlyExpenses[monthIndex] += amount
+      }
+    })
+
+    const weekStart = new Date(today)
+    weekStart.setHours(0, 0, 0, 0)
+    weekStart.setDate(today.getDate() - ((today.getDay() + 6) % 7))
+
+    const weekEnd = new Date(weekStart)
+    weekEnd.setDate(weekStart.getDate() + 7)
+
+    const weeklyExpenses = Array(7).fill(0)
+
+    validTransactions
+      .filter((transaction) => transaction.transaction_type === 'expense')
+      .forEach((transaction) => {
+        const date = getTransactionDate(transaction.transaction_date)
+
+        if (date >= weekStart && date < weekEnd) {
+          const weekday = (date.getDay() + 6) % 7
+          weeklyExpenses[weekday] += Number(transaction.amount || 0)
+        }
+      })
+
+    const recentTransactions = [...validTransactions]
+      .sort((a, b) => {
+        const dateA = getTransactionDate(a.transaction_date)
+        const dateB = getTransactionDate(b.transaction_date)
+
+        return dateB - dateA || b.id - a.id
+      })
+      .slice(0, 4)
+      .map((transaction) => ({
+        ...transaction,
+        icon: getCategoryIcon(transaction.category),
+        date: getDateLabel(transaction.transaction_date),
+        amount:
+          transaction.transaction_type === 'income'
+            ? `+ ${currency(transaction.amount)}`
+            : `- ${currency(transaction.amount)}`,
+      }))
+
+    return {
+      totalBalance: totalIncome - totalExpenses,
+      monthlyIncome,
+      monthlyExpenses,
+      monthlySavings,
+      monthlyExpensePercentage,
+      categoryData,
+      monthLabels,
+      yearlyIncome,
+      yearlyExpenses,
+      weeklyExpenses,
+      recentTransactions,
+    }
+  }, [transactions, currentMonth, currentYear])
+
+  const summaryCards = [
+    {
+      title: 'Total Balance',
+      amount: currency(dashboardData.totalBalance),
+      detail: 'All transactions',
+      icon: Wallet,
+      color: 'balance',
+    },
+    {
+      title: 'Income',
+      amount: currency(dashboardData.monthlyIncome),
+      detail: 'This month',
+      icon: TrendingUp,
+      color: 'income',
+    },
+    {
+      title: 'Expenses',
+      amount: currency(dashboardData.monthlyExpenses),
+      detail: 'This month',
+      icon: TrendingDown,
+      color: 'expenses',
+    },
+    {
+      title: 'Savings',
+      amount: currency(dashboardData.monthlySavings),
+      detail: 'This month',
+      icon: PiggyBank,
+      color: 'savings',
+    },
+  ]
+
   const expenseChartData = {
-    labels: ['Food', 'Car', 'Sports', 'Other'],
+    labels: dashboardData.categoryData.map((category) => category.name),
     datasets: [
       {
-        data: [25, 17, 19, 23],
-        backgroundColor: ['#9565f5', '#b17cf7', '#8055df', '#c18af5'],
+        data: dashboardData.categoryData.map((category) => category.amount),
+        backgroundColor: dashboardData.categoryData.map(
+          (_, index) => categoryColors[index % categoryColors.length]
+        ),
         borderWidth: 0,
         hoverOffset: 7,
       },
@@ -187,14 +404,11 @@ function Dashboard() {
   }
 
   const analyticsData = {
-    labels: [
-      'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-      'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
-    ],
+    labels: dashboardData.monthLabels,
     datasets: [
       {
         label: 'Expenses',
-        data: [25, 42, 32, 49, 45, 27, 38, 22, 35, 65, 30, 48],
+        data: dashboardData.yearlyExpenses,
         borderColor: '#b05be9',
         backgroundColor: 'rgba(176, 91, 233, 0.22)',
         fill: true,
@@ -204,7 +418,7 @@ function Dashboard() {
       },
       {
         label: 'Income',
-        data: [35, 22, 40, 30, 55, 35, 25, 43, 28, 50, 35, 58],
+        data: dashboardData.yearlyIncome,
         borderColor: '#8b63f6',
         backgroundColor: 'rgba(139, 99, 246, 0.16)',
         fill: true,
@@ -245,7 +459,11 @@ function Dashboard() {
       },
       y: {
         grid: { color: gridColor },
-        ticks: { color: textColor, font: { size: 10 } },
+        ticks: {
+          color: textColor,
+          font: { size: 10 },
+          callback: (value) => `₹${Number(value).toLocaleString('en-IN')}`,
+        },
         border: { display: false },
       },
     },
@@ -256,7 +474,7 @@ function Dashboard() {
     datasets: [
       {
         label: 'Expenses',
-        data: [180, 90, 280, 420, 170, 310, 220],
+        data: dashboardData.weeklyExpenses,
         backgroundColor: '#9565f5',
         borderRadius: 5,
         barThickness: 10,
@@ -278,8 +496,13 @@ function Dashboard() {
         border: { display: false },
       },
       y: {
+        beginAtZero: true,
         grid: { color: gridColor },
-        ticks: { color: textColor, font: { size: 10 } },
+        ticks: {
+          color: textColor,
+          font: { size: 10 },
+          callback: (value) => `₹${Number(value).toLocaleString('en-IN')}`,
+        },
         border: { display: false },
       },
     },
@@ -351,6 +574,12 @@ function Dashboard() {
         </div>
       </header>
 
+      {error && (
+        <div className="dashboard-error" role="alert">
+          Unable to load dashboard data: {error}
+        </div>
+      )}
+
       <section className="summary-grid">
         {summaryCards.map((card) => {
           const Icon = card.icon
@@ -364,7 +593,7 @@ function Dashboard() {
                 <span>{card.title}</span>
                 <Icon size={21} />
               </div>
-              <h2>{card.amount}</h2>
+              <h2>{loading ? '...' : card.amount}</h2>
               <p>{card.detail}</p>
             </article>
           )
@@ -382,34 +611,45 @@ function Dashboard() {
           </div>
 
           <div className="all-expenses-chart">
-            <Doughnut
-              data={expenseChartData}
-              options={expenseChartOptions}
-            />
+            {dashboardData.categoryData.length > 0 ? (
+              <Doughnut
+                data={expenseChartData}
+                options={expenseChartOptions}
+              />
+            ) : (
+              <div className="chart-empty-state">
+                No expenses this month
+              </div>
+            )}
+
             <div className="all-expenses-center">
-              <strong>84%</strong>
+              <strong>
+                {dashboardData.monthlyExpensePercentage}%
+              </strong>
               <span>Spent</span>
             </div>
           </div>
 
           <div className="expense-legend">
-            {expenseChartData.labels.map((label, index) => (
-              <div className="expense-legend-item" key={label}>
+            {dashboardData.categoryData.slice(0, 4).map((category, index) => (
+              <div className="expense-legend-item" key={category.name}>
                 <span className="legend-name">
                   <span
                     className="legend-dot"
                     style={{
                       backgroundColor:
-                        expenseChartData.datasets[0].backgroundColor[index],
+                        categoryColors[index % categoryColors.length],
                     }}
                   />
-                  {label}
+                  {category.name}
                 </span>
-                <strong>
-                  {[25, 17, 19, 23][index]}%
-                </strong>
+                <strong>{category.percentage}%</strong>
               </div>
             ))}
+
+            {!loading && dashboardData.categoryData.length === 0 && (
+              <p>No category data available.</p>
+            )}
           </div>
         </article>
 
@@ -471,15 +711,18 @@ function Dashboard() {
           </div>
 
           <div className="category-chart-list">
-            {categoryData.map((category, index) => {
+            {dashboardData.categoryData.map((category, index) => {
               const CategoryIcon = category.icon
 
               const data = {
                 datasets: [
                   {
-                    data: [category.percentage, 100 - category.percentage],
+                    data: [
+                      category.percentage,
+                      100 - category.percentage,
+                    ],
                     backgroundColor: [
-                      categoryColors[index],
+                      categoryColors[index % categoryColors.length],
                       isDark ? '#292d45' : '#ececf4',
                     ],
                     borderWidth: 0,
@@ -508,10 +751,14 @@ function Dashboard() {
                   <span className="category-chart-name">
                     {category.name}
                   </span>
-                  <strong>{category.amount}</strong>
+                  <strong>{currency(category.amount)}</strong>
                 </div>
               )
             })}
+
+            {!loading && dashboardData.categoryData.length === 0 && (
+              <p>No spending categories available this month.</p>
+            )}
           </div>
         </article>
 
@@ -525,8 +772,14 @@ function Dashboard() {
           </div>
 
           <div className="statistics-chart">
-            <Bar data={statisticsData} options={statisticsOptions} />
-          </div>
+  {dashboardData.weeklyExpenses.some((amount) => amount > 0) ? (
+    <Bar data={statisticsData} options={statisticsOptions} />
+  ) : (
+    <div className="chart-empty-state">
+      No expenses recorded this week
+    </div>
+  )}
+</div>
         </article>
 
         <article className="dashboard-card transactions-card">
@@ -541,13 +794,13 @@ function Dashboard() {
           </div>
 
           <div className="transaction-list">
-            {transactions.map((transaction) => {
+            {dashboardData.recentTransactions.map((transaction) => {
               const Icon = transaction.icon
 
               return (
                 <div
                   className="transaction-item"
-                  key={transaction.title}
+                  key={transaction.id}
                 >
                   <div className="transaction-icon">
                     <Icon size={18} />
@@ -561,13 +814,19 @@ function Dashboard() {
                   </div>
 
                   <strong
-                    className={`transaction-amount ${transaction.type}`}
+                    className={`transaction-amount ${transaction.transaction_type}`}
                   >
                     {transaction.amount}
                   </strong>
                 </div>
               )
             })}
+
+            {!loading && dashboardData.recentTransactions.length === 0 && (
+              <p>No transactions available yet.</p>
+            )}
+
+            {loading && <p>Loading transactions...</p>}
           </div>
         </article>
       </section>
