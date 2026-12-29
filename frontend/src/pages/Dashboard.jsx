@@ -118,6 +118,132 @@ const getDateLabel = (dateString) => {
   })
 }
 
+// ========================================
+// ANALYTICS HELPER FUNCTIONS
+// ========================================
+
+const calculateTotal = (transactions) => {
+  return transactions.reduce(
+    (total, transaction) =>
+      total + Number(transaction.amount || 0),
+    0
+  )
+}
+
+const calculateMonthlyTotals = (transactions, month, year) => {
+  const monthlyTransactions = transactions.filter((transaction) => {
+    const date = getTransactionDate(transaction.transaction_date)
+
+    return (
+      date &&
+      date.getMonth() + 1 === month &&
+      date.getFullYear() === year
+    )
+  })
+
+  const income = calculateTotal(
+    monthlyTransactions.filter(
+      (transaction) => transaction.transaction_type === 'income'
+    )
+  )
+
+  const expenses = calculateTotal(
+    monthlyTransactions.filter(
+      (transaction) => transaction.transaction_type === 'expense'
+    )
+  )
+
+  return {
+    monthlyTransactions,
+    income,
+    expenses,
+    savings: income - expenses,
+  }
+}
+
+const calculateCategoryTotals = (transactions) => {
+  const categoryTotals = {}
+
+  transactions
+    .filter((transaction) => transaction.transaction_type === 'expense')
+    .forEach((transaction) => {
+      const name = String(transaction.category || 'Other').trim() || 'Other'
+      const key = name.toLowerCase()
+
+      if (!categoryTotals[key]) {
+        categoryTotals[key] = {
+          name,
+          amount: 0,
+        }
+      }
+
+      categoryTotals[key].amount += Number(transaction.amount || 0)
+    })
+
+  const categories = Object.values(categoryTotals)
+
+  const total = calculateTotal(
+    categories.map((category) => ({ amount: category.amount }))
+  )
+
+  return categories
+    .map((category) => ({
+      ...category,
+      percentage:
+        total > 0
+          ? Math.round((category.amount / total) * 100)
+          : 0,
+      icon: getCategoryIcon(category.name),
+    }))
+    .sort((a, b) => b.amount - a.amount)
+}
+
+const calculateYearlyTotals = (transactions, year) => {
+  const income = Array(12).fill(0)
+  const expenses = Array(12).fill(0)
+
+  transactions.forEach((transaction) => {
+    const date = getTransactionDate(transaction.transaction_date)
+
+    if (!date || date.getFullYear() !== year) return
+
+    const monthIndex = date.getMonth()
+    const amount = Number(transaction.amount || 0)
+
+    if (transaction.transaction_type === 'income') {
+      income[monthIndex] += amount
+    } else if (transaction.transaction_type === 'expense') {
+      expenses[monthIndex] += amount
+    }
+  })
+
+  return { income, expenses }
+}
+
+const calculateWeeklyExpenses = (transactions, today) => {
+  const weekStart = new Date(today)
+  weekStart.setHours(0, 0, 0, 0)
+  weekStart.setDate(today.getDate() - ((today.getDay() + 6) % 7))
+
+  const weekEnd = new Date(weekStart)
+  weekEnd.setDate(weekStart.getDate() + 7)
+
+  const weeklyExpenses = Array(7).fill(0)
+
+  transactions
+    .filter((transaction) => transaction.transaction_type === 'expense')
+    .forEach((transaction) => {
+      const date = getTransactionDate(transaction.transaction_date)
+
+      if (date && date >= weekStart && date < weekEnd) {
+        const weekday = (date.getDay() + 6) % 7
+        weeklyExpenses[weekday] += Number(transaction.amount || 0)
+      }
+    })
+
+  return weeklyExpenses
+}
+
 function Dashboard() {
   const { theme } = useTheme()
 
@@ -182,6 +308,10 @@ function Dashboard() {
     cornerRadius: 8,
   }
 
+  // ========================================
+  // DASHBOARD ANALYTICS
+  // ========================================
+
   const dashboardData = useMemo(() => {
     const validTransactions = transactions.filter((transaction) =>
       getTransactionDate(transaction.transaction_date)
@@ -195,126 +325,49 @@ function Dashboard() {
       (transaction) => transaction.transaction_type === 'expense'
     )
 
-    const totalIncome = incomeTransactions.reduce(
-      (total, transaction) => total + Number(transaction.amount || 0),
-      0
+    // Total income and expenses across all transactions
+    const totalIncome = calculateTotal(incomeTransactions)
+    const totalExpenses = calculateTotal(expenseTransactions)
+
+    // Current month calculations
+    const monthlyData = calculateMonthlyTotals(
+      validTransactions,
+      currentMonth,
+      currentYear
     )
 
-    const totalExpenses = expenseTransactions.reduce(
-      (total, transaction) => total + Number(transaction.amount || 0),
-      0
+    const monthlyIncome = monthlyData.income
+    const monthlyExpenses = monthlyData.expenses
+    const monthlySavings = monthlyData.savings
+
+    // Category-wise monthly expense calculations
+    const categoryData = calculateCategoryTotals(
+      monthlyData.monthlyTransactions
     )
-
-    const monthlyTransactions = validTransactions.filter((transaction) => {
-      const date = getTransactionDate(transaction.transaction_date)
-
-      return (
-        date.getMonth() + 1 === currentMonth &&
-        date.getFullYear() === currentYear
-      )
-    })
-
-    const monthlyIncome = monthlyTransactions
-      .filter((transaction) => transaction.transaction_type === 'income')
-      .reduce(
-        (total, transaction) => total + Number(transaction.amount || 0),
-        0
-      )
-
-    const monthlyExpenses = monthlyTransactions
-      .filter((transaction) => transaction.transaction_type === 'expense')
-      .reduce(
-        (total, transaction) => total + Number(transaction.amount || 0),
-        0
-      )
-
-    const monthlySavings = monthlyIncome - monthlyExpenses
-
-    const categoryTotals = {}
-
-    monthlyTransactions
-      .filter((transaction) => transaction.transaction_type === 'expense')
-      .forEach((transaction) => {
-        const name = String(transaction.category || 'Other').trim() || 'Other'
-        const key = name.toLowerCase()
-
-        if (!categoryTotals[key]) {
-          categoryTotals[key] = {
-            name,
-            amount: 0,
-          }
-        }
-
-        categoryTotals[key].amount += Number(transaction.amount || 0)
-      })
-
-    const totalCategoryExpenses = Object.values(categoryTotals).reduce(
-      (total, category) => total + category.amount,
-      0
-    )
-
-    const categoryData = Object.values(categoryTotals)
-      .map((category) => ({
-        ...category,
-        percentage:
-          totalCategoryExpenses > 0
-            ? Math.round((category.amount / totalCategoryExpenses) * 100)
-            : 0,
-        icon: getCategoryIcon(category.name),
-      }))
-      .sort((a, b) => b.amount - a.amount)
 
     const monthlyExpensePercentage =
       monthlyIncome > 0
         ? Math.min(Math.round((monthlyExpenses / monthlyIncome) * 100), 100)
         : 0
 
-    const yearTransactions = validTransactions.filter((transaction) => {
-      const date = getTransactionDate(transaction.transaction_date)
-
-      return date.getFullYear() === currentYear
-    })
+    // Current year income and expense calculations
+    const yearlyData = calculateYearlyTotals(
+      validTransactions,
+      currentYear
+    )
 
     const monthLabels = [
       'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
       'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
     ]
 
-    const yearlyIncome = Array(12).fill(0)
-    const yearlyExpenses = Array(12).fill(0)
+    // Current week expense calculations
+    const weeklyExpenses = calculateWeeklyExpenses(
+      validTransactions,
+      today
+    )
 
-    yearTransactions.forEach((transaction) => {
-      const date = getTransactionDate(transaction.transaction_date)
-      const monthIndex = date.getMonth()
-      const amount = Number(transaction.amount || 0)
-
-      if (transaction.transaction_type === 'income') {
-        yearlyIncome[monthIndex] += amount
-      } else if (transaction.transaction_type === 'expense') {
-        yearlyExpenses[monthIndex] += amount
-      }
-    })
-
-    const weekStart = new Date(today)
-    weekStart.setHours(0, 0, 0, 0)
-    weekStart.setDate(today.getDate() - ((today.getDay() + 6) % 7))
-
-    const weekEnd = new Date(weekStart)
-    weekEnd.setDate(weekStart.getDate() + 7)
-
-    const weeklyExpenses = Array(7).fill(0)
-
-    validTransactions
-      .filter((transaction) => transaction.transaction_type === 'expense')
-      .forEach((transaction) => {
-        const date = getTransactionDate(transaction.transaction_date)
-
-        if (date >= weekStart && date < weekEnd) {
-          const weekday = (date.getDay() + 6) % 7
-          weeklyExpenses[weekday] += Number(transaction.amount || 0)
-        }
-      })
-
+    // Latest four transactions
     const recentTransactions = [...validTransactions]
       .sort((a, b) => {
         const dateA = getTransactionDate(a.transaction_date)
@@ -341,8 +394,8 @@ function Dashboard() {
       monthlyExpensePercentage,
       categoryData,
       monthLabels,
-      yearlyIncome,
-      yearlyExpenses,
+      yearlyIncome: yearlyData.income,
+      yearlyExpenses: yearlyData.expenses,
       weeklyExpenses,
       recentTransactions,
     }
@@ -772,14 +825,14 @@ function Dashboard() {
           </div>
 
           <div className="statistics-chart">
-  {dashboardData.weeklyExpenses.some((amount) => amount > 0) ? (
-    <Bar data={statisticsData} options={statisticsOptions} />
-  ) : (
-    <div className="chart-empty-state">
-      No expenses recorded this week
-    </div>
-  )}
-</div>
+            {dashboardData.weeklyExpenses.some((amount) => amount > 0) ? (
+              <Bar data={statisticsData} options={statisticsOptions} />
+            ) : (
+              <div className="chart-empty-state">
+                No expenses recorded this week
+              </div>
+            )}
+          </div>
         </article>
 
         <article className="dashboard-card transactions-card">
