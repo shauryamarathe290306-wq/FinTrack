@@ -13,6 +13,9 @@ import {
   Pencil,
   Trash2,
   X,
+  ArrowUpDown,
+  Filter,
+  CalendarDays,
 } from 'lucide-react'
 import { apiRequest } from '../services/api'
 import './Transactions.css'
@@ -66,6 +69,13 @@ function Transactions() {
   const [transactions, setTransactions] = useState([])
   const [search, setSearch] = useState('')
   const [filter, setFilter] = useState('all')
+
+  // Day 8 filtering and sorting states
+  const [categoryFilter, setCategoryFilter] = useState('all')
+  const [dateFrom, setDateFrom] = useState('')
+  const [dateTo, setDateTo] = useState('')
+  const [sortBy, setSortBy] = useState('date-desc')
+
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [showForm, setShowForm] = useState(false)
@@ -89,18 +99,77 @@ function Transactions() {
     fetchTransactions()
   }, [])
 
+  // Automatically collect available categories
+  const categories = useMemo(() => {
+    return [...new Set(
+      transactions
+        .map((item) => item.category)
+        .filter(Boolean)
+    )].sort()
+  }, [transactions])
+
+  // Filter and sort transactions
   const filteredTransactions = useMemo(() => {
-    return transactions.filter((transaction) => {
+    const result = transactions.filter((transaction) => {
       const matchesSearch =
         transaction.title.toLowerCase().includes(search.toLowerCase()) ||
         transaction.category.toLowerCase().includes(search.toLowerCase())
 
       const matchesFilter =
-        filter === 'all' || transaction.transaction_type === filter
+        filter === 'all' ||
+        transaction.transaction_type === filter
 
-      return matchesSearch && matchesFilter
+      const matchesCategory =
+        categoryFilter === 'all' ||
+        transaction.category === categoryFilter
+
+      const matchesDateFrom =
+        !dateFrom ||
+        transaction.transaction_date >= dateFrom
+
+      const matchesDateTo =
+        !dateTo ||
+        transaction.transaction_date <= dateTo
+
+      return (
+        matchesSearch &&
+        matchesFilter &&
+        matchesCategory &&
+        matchesDateFrom &&
+        matchesDateTo
+      )
     })
-  }, [transactions, search, filter])
+
+    result.sort((a, b) => {
+      if (sortBy === 'amount-asc') {
+        return Number(a.amount) - Number(b.amount)
+      }
+
+      if (sortBy === 'amount-desc') {
+        return Number(b.amount) - Number(a.amount)
+      }
+
+      if (sortBy === 'date-asc') {
+        return a.transaction_date.localeCompare(
+          b.transaction_date
+        )
+      }
+
+      return b.transaction_date.localeCompare(
+        a.transaction_date
+      )
+    })
+
+    return result
+  }, [
+    transactions,
+    search,
+    filter,
+    categoryFilter,
+    dateFrom,
+    dateTo,
+    sortBy,
+  ])
 
   const totalIncome = transactions
     .filter((item) => item.transaction_type === 'income')
@@ -109,6 +178,15 @@ function Transactions() {
   const totalExpenses = transactions
     .filter((item) => item.transaction_type === 'expense')
     .reduce((sum, item) => sum + Number(item.amount), 0)
+
+  const clearFilters = () => {
+    setSearch('')
+    setFilter('all')
+    setCategoryFilter('all')
+    setDateFrom('')
+    setDateTo('')
+    setSortBy('date-desc')
+  }
 
   const openAddForm = () => {
     setEditingId(null)
@@ -207,7 +285,9 @@ function Transactions() {
     <div className="transactions-page">
       <div className="transactions-header">
         <div>
-          <span className="page-eyebrow">FINANCIAL MANAGEMENT</span>
+          <span className="page-eyebrow">
+            FINANCIAL MANAGEMENT
+          </span>
           <h1>Transactions</h1>
           <p>Manage and track all your income and expenses.</p>
         </div>
@@ -290,8 +370,86 @@ function Transactions() {
           </div>
         </div>
 
+        {/* Day 8 filtering and sorting controls */}
+        <div className="transaction-advanced-filters">
+          <div className="transaction-filter-control">
+            <label htmlFor="category-filter">
+              <Filter size={15} />
+              Category
+            </label>
+            <select
+              id="category-filter"
+              value={categoryFilter}
+              onChange={(event) => setCategoryFilter(event.target.value)}
+            >
+              <option value="all">All Categories</option>
+              {categories.map((category) => (
+                <option key={category} value={category}>
+                  {category}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="transaction-filter-control">
+            <label htmlFor="date-from">
+              <CalendarDays size={15} />
+              From Date
+            </label>
+            <input
+              id="date-from"
+              type="date"
+              value={dateFrom}
+              max={dateTo || undefined}
+              onChange={(event) => setDateFrom(event.target.value)}
+            />
+          </div>
+
+          <div className="transaction-filter-control">
+            <label htmlFor="date-to">
+              <CalendarDays size={15} />
+              To Date
+            </label>
+            <input
+              id="date-to"
+              type="date"
+              value={dateTo}
+              min={dateFrom || undefined}
+              onChange={(event) => setDateTo(event.target.value)}
+            />
+          </div>
+
+          <div className="transaction-filter-control">
+            <label htmlFor="transaction-sort">
+              <ArrowUpDown size={15} />
+              Sort By
+            </label>
+            <select
+              id="transaction-sort"
+              value={sortBy}
+              onChange={(event) => setSortBy(event.target.value)}
+            >
+              <option value="date-desc">Newest First</option>
+              <option value="date-asc">Oldest First</option>
+              <option value="amount-desc">Amount: High to Low</option>
+              <option value="amount-asc">Amount: Low to High</option>
+            </select>
+          </div>
+
+          <button
+            type="button"
+            className="transaction-clear-filters"
+            onClick={clearFilters}
+          >
+            <X size={15} />
+            Clear Filters
+          </button>
+        </div>
+
         {loading ? (
-          <p className="transaction-message">Loading transactions...</p>
+          <p className="transaction-message">
+            Loading transactions...
+          </p>
         ) : (
           <div className="transactions-table-wrapper">
             <table className="transactions-table">
@@ -302,7 +460,9 @@ function Transactions() {
                   <th>DATE</th>
                   <th>TYPE</th>
                   <th className="amount-column">AMOUNT</th>
-                  <th className="transaction-actions-heading">ACTIONS</th>
+                  <th className="transaction-actions-heading">
+                    ACTIONS
+                  </th>
                 </tr>
               </thead>
 
@@ -325,7 +485,10 @@ function Transactions() {
                       </td>
 
                       <td>{transaction.category}</td>
-                      <td>{formatDate(transaction.transaction_date)}</td>
+
+                      <td>
+                        {formatDate(transaction.transaction_date)}
+                      </td>
 
                       <td>
                         <span className={`transaction-type ${type}`}>
@@ -365,12 +528,12 @@ function Transactions() {
                   )
                 })}
 
-                {!loading && filteredTransactions.length === 0 && (
+                {filteredTransactions.length === 0 && (
                   <tr>
                     <td colSpan="6" className="empty-transactions">
                       {transactions.length === 0
                         ? 'No transactions yet. Add your first transaction!'
-                        : 'No transactions found.'}
+                        : 'No transactions match your selected filters.'}
                     </td>
                   </tr>
                 )}
@@ -433,7 +596,9 @@ function Transactions() {
 
               <div className="transaction-form-row">
                 <div className="transaction-form-group">
-                  <label htmlFor="transaction-amount">Amount (₹)</label>
+                  <label htmlFor="transaction-amount">
+                    Amount (₹)
+                  </label>
                   <input
                     id="transaction-amount"
                     name="amount"
@@ -463,7 +628,9 @@ function Transactions() {
               </div>
 
               <div className="transaction-form-group">
-                <label htmlFor="transaction-category">Category</label>
+                <label htmlFor="transaction-category">
+                  Category
+                </label>
                 <input
                   id="transaction-category"
                   name="category"
