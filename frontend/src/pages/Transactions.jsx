@@ -78,6 +78,7 @@ function Transactions() {
 
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [success, setSuccess] = useState('')
   const [showForm, setShowForm] = useState(false)
   const [editingId, setEditingId] = useState(null)
   const [formData, setFormData] = useState(initialForm)
@@ -195,6 +196,7 @@ function Transactions() {
       transaction_date: new Date().toISOString().split('T')[0],
     })
     setError('')
+    setSuccess('')
     setShowForm(true)
   }
 
@@ -209,6 +211,7 @@ function Transactions() {
       description: transaction.description || '',
     })
     setError('')
+    setSuccess('')
     setShowForm(true)
   }
 
@@ -248,12 +251,18 @@ function Transactions() {
         : '/transactions/'
 
       await apiRequest(endpoint, {
-        method: editingId ? 'PUT' : 'POST',
-        body: JSON.stringify(payload),
-      })
+  method: editingId ? 'PUT' : 'POST',
+  body: JSON.stringify(payload),
+})
 
-      closeForm()
-      await fetchTransactions()
+setSuccess(
+  editingId
+    ? 'Transaction updated successfully!'
+    : 'Transaction added successfully!'
+)
+
+closeForm()
+await fetchTransactions()
     } catch (err) {
       setError(err.message || 'Unable to save transaction.')
     } finally {
@@ -272,10 +281,11 @@ function Transactions() {
       setError('')
 
       await apiRequest(`/transactions/${transaction.id}`, {
-        method: 'DELETE',
-      })
+  method: 'DELETE',
+})
 
-      await fetchTransactions()
+setSuccess('Transaction deleted successfully!')
+await fetchTransactions()
     } catch (err) {
       setError(err.message || 'Unable to delete transaction.')
     }
@@ -336,6 +346,11 @@ function Transactions() {
           {error}
         </p>
       )}
+      {success && (
+  <p className="transaction-success" role="status">
+    {success}
+  </p>
+)}
 
       <section className="transactions-table-card">
         <div className="transactions-table-heading">
