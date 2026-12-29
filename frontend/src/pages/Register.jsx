@@ -1,12 +1,16 @@
 
 import { useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { Eye, EyeOff, Wallet } from 'lucide-react'
 import { useTheme } from '../context/ThemeContext'
+import { apiRequest } from '../services/api'
 import './Auth.css'
 
 function Register() {
   const [showPassword, setShowPassword] = useState(false)
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState('')
+  const [success, setSuccess] = useState('')
 
   const [formData, setFormData] = useState({
     username: '',
@@ -15,6 +19,7 @@ function Register() {
   })
 
   const { theme, toggleTheme } = useTheme()
+  const navigate = useNavigate()
 
   const handleChange = (event) => {
     const { name, value } = event.target
@@ -25,9 +30,29 @@ function Register() {
     }))
   }
 
-  const handleSubmit = (event) => {
+  const handleSubmit = async (event) => {
     event.preventDefault()
-    console.log('Registration form submitted:', formData)
+
+    setError('')
+    setSuccess('')
+    setLoading(true)
+
+    try {
+      await apiRequest('/auth/register', {
+        method: 'POST',
+        body: JSON.stringify(formData),
+      })
+
+      setSuccess('Account created successfully! Redirecting to login...')
+
+      setTimeout(() => {
+        navigate('/login')
+      }, 1500)
+    } catch (err) {
+      setError(err.message || 'Registration failed. Please try again.')
+    } finally {
+      setLoading(false)
+    }
   }
 
   return (
@@ -45,7 +70,6 @@ function Register() {
           <div className="auth-brand-icon">
             <Wallet size={25} />
           </div>
-
           <span>FinTrack</span>
         </div>
 
@@ -57,7 +81,6 @@ function Register() {
         <form onSubmit={handleSubmit} className="auth-form">
           <div className="form-group">
             <label htmlFor="username">Username</label>
-
             <input
               id="username"
               name="username"
@@ -73,7 +96,6 @@ function Register() {
 
           <div className="form-group">
             <label htmlFor="email">Email Address</label>
-
             <input
               id="email"
               name="email"
@@ -112,8 +134,24 @@ function Register() {
             </div>
           </div>
 
-          <button type="submit" className="auth-submit-button">
-            Create Account
+          {error && (
+            <p className="auth-error" role="alert">
+              {error}
+            </p>
+          )}
+
+          {success && (
+            <p className="auth-success" role="status">
+              {success}
+            </p>
+          )}
+
+          <button
+            type="submit"
+            className="auth-submit-button"
+            disabled={loading}
+          >
+            {loading ? 'Creating Account...' : 'Create Account'}
           </button>
         </form>
 
