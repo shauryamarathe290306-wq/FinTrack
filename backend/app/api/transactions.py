@@ -1,5 +1,6 @@
 
 from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_db, get_current_user
@@ -18,6 +19,14 @@ router = APIRouter(
 )
 
 
+def handle_database_error(db: Session):
+    db.rollback()
+    raise HTTPException(
+        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+        detail="A database error occurred. Please try again later."
+    )
+
+
 # Create a new transaction
 @router.post(
     "/",
@@ -29,21 +38,25 @@ def create_transaction(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
-    new_transaction = Transaction(
-        title=transaction_data.title,
-        amount=transaction_data.amount,
-        transaction_type=transaction_data.transaction_type,
-        category=transaction_data.category,
-        description=transaction_data.description,
-        transaction_date=transaction_data.transaction_date,
-        user_id=current_user.id
-    )
+    try:
+        new_transaction = Transaction(
+            title=transaction_data.title,
+            amount=transaction_data.amount,
+            transaction_type=transaction_data.transaction_type,
+            category=transaction_data.category,
+            description=transaction_data.description,
+            transaction_date=transaction_data.transaction_date,
+            user_id=current_user.id
+        )
 
-    db.add(new_transaction)
-    db.commit()
-    db.refresh(new_transaction)
+        db.add(new_transaction)
+        db.commit()
+        db.refresh(new_transaction)
 
-    return new_transaction
+        return new_transaction
+
+    except SQLAlchemyError:
+        handle_database_error(db)
 
 
 # Get all transactions belonging to the logged-in user
@@ -55,14 +68,18 @@ def read_transactions(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
-    transactions = (
-        db.query(Transaction)
-        .filter(Transaction.user_id == current_user.id)
-        .order_by(Transaction.transaction_date.desc())
-        .all()
-    )
+    try:
+        transactions = (
+            db.query(Transaction)
+            .filter(Transaction.user_id == current_user.id)
+            .order_by(Transaction.transaction_date.desc())
+            .all()
+        )
 
-    return transactions
+        return transactions
+
+    except SQLAlchemyError:
+        handle_database_error(db)
 
 
 # Update an existing transaction
@@ -77,32 +94,36 @@ def update_transaction(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
-    transaction = (
-        db.query(Transaction)
-        .filter(
-            Transaction.id == transaction_id,
-            Transaction.user_id == current_user.id
-        )
-        .first()
-    )
-
-    if transaction is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Transaction not found"
+    try:
+        transaction = (
+            db.query(Transaction)
+            .filter(
+                Transaction.id == transaction_id,
+                Transaction.user_id == current_user.id
+            )
+            .first()
         )
 
-    transaction.title = transaction_data.title
-    transaction.amount = transaction_data.amount
-    transaction.transaction_type = transaction_data.transaction_type
-    transaction.category = transaction_data.category
-    transaction.description = transaction_data.description
-    transaction.transaction_date = transaction_data.transaction_date
+        if transaction is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Transaction not found"
+            )
 
-    db.commit()
-    db.refresh(transaction)
+        transaction.title = transaction_data.title
+        transaction.amount = transaction_data.amount
+        transaction.transaction_type = transaction_data.transaction_type
+        transaction.category = transaction_data.category
+        transaction.description = transaction_data.description
+        transaction.transaction_date = transaction_data.transaction_date
 
-    return transaction
+        db.commit()
+        db.refresh(transaction)
+
+        return transaction
+
+    except SQLAlchemyError:
+        handle_database_error(db)
 
 
 # Delete an existing transaction
@@ -115,22 +136,26 @@ def delete_transaction(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
-    transaction = (
-        db.query(Transaction)
-        .filter(
-            Transaction.id == transaction_id,
-            Transaction.user_id == current_user.id
-        )
-        .first()
-    )
-
-    if transaction is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Transaction not found"
+    try:
+        transaction = (
+            db.query(Transaction)
+            .filter(
+                Transaction.id == transaction_id,
+                Transaction.user_id == current_user.id
+            )
+            .first()
         )
 
-    db.delete(transaction)
-    db.commit()
+        if transaction is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Transaction not found"
+            )
 
-    return None
+        db.delete(transaction)
+        db.commit()
+
+        return None
+
+    except SQLAlchemyError:
+        handle_database_error(db)

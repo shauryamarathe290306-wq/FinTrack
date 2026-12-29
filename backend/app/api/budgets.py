@@ -1,6 +1,6 @@
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_db, get_current_user
@@ -17,6 +17,14 @@ router = APIRouter(
     prefix="/budgets",
     tags=["Budgets"],
 )
+
+
+def handle_database_error(db: Session):
+    db.rollback()
+    raise HTTPException(
+        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+        detail="A database error occurred. Please try again later.",
+    )
 
 
 # Create a new budget
@@ -38,11 +46,13 @@ def create_budget(
         user_id=current_user.id,
     )
 
-    db.add(new_budget)
-
     try:
+        db.add(new_budget)
         db.commit()
         db.refresh(new_budget)
+
+        return new_budget
+
     except IntegrityError:
         db.rollback()
         raise HTTPException(
@@ -50,7 +60,8 @@ def create_budget(
             detail="A budget for this category and month already exists.",
         )
 
-    return new_budget
+    except SQLAlchemyError:
+        handle_database_error(db)
 
 
 # Get all budgets belonging to the logged-in user
@@ -62,14 +73,21 @@ def read_budgets(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    budgets = (
-        db.query(Budget)
-        .filter(Budget.user_id == current_user.id)
-        .order_by(Budget.period_year.desc(), Budget.period_month.desc())
-        .all()
-    )
+    try:
+        budgets = (
+            db.query(Budget)
+            .filter(Budget.user_id == current_user.id)
+            .order_by(
+                Budget.period_year.desc(),
+                Budget.period_month.desc(),
+            )
+            .all()
+        )
 
-    return budgets
+        return budgets
+
+    except SQLAlchemyError:
+        handle_database_error(db)
 
 
 # Update an existing budget
@@ -84,29 +102,32 @@ def update_budget(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    budget = (
-        db.query(Budget)
-        .filter(
-            Budget.id == budget_id,
-            Budget.user_id == current_user.id,
-        )
-        .first()
-    )
-
-    if budget is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Budget not found.",
-        )
-
-    budget.category = budget_data.category.strip()
-    budget.amount = budget_data.amount
-    budget.period_month = budget_data.period_month
-    budget.period_year = budget_data.period_year
-
     try:
+        budget = (
+            db.query(Budget)
+            .filter(
+                Budget.id == budget_id,
+                Budget.user_id == current_user.id,
+            )
+            .first()
+        )
+
+        if budget is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Budget not found.",
+            )
+
+        budget.category = budget_data.category.strip()
+        budget.amount = budget_data.amount
+        budget.period_month = budget_data.period_month
+        budget.period_year = budget_data.period_year
+
         db.commit()
         db.refresh(budget)
+
+        return budget
+
     except IntegrityError:
         db.rollback()
         raise HTTPException(
@@ -114,7 +135,8 @@ def update_budget(
             detail="A budget for this category and month already exists.",
         )
 
-    return budget
+    except SQLAlchemyError:
+        handle_database_error(db)
 
 
 # Delete an existing budget
@@ -127,22 +149,26 @@ def delete_budget(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    budget = (
-        db.query(Budget)
-        .filter(
-            Budget.id == budget_id,
-            Budget.user_id == current_user.id,
-        )
-        .first()
-    )
-
-    if budget is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Budget not found.",
+    try:
+        budget = (
+            db.query(Budget)
+            .filter(
+                Budget.id == budget_id,
+                Budget.user_id == current_user.id,
+            )
+            .first()
         )
 
-    db.delete(budget)
-    db.commit()
+        if budget is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Budget not found.",
+            )
 
-    return None
+        db.delete(budget)
+        db.commit()
+
+        return None
+
+    except SQLAlchemyError:
+        handle_database_error(db)
