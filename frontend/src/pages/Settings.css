@@ -112,3 +112,98 @@
     width: 100%;
   }
 }
+
+
+/* Security and password management */
+.settings-password-form {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  margin-top: 22px;
+  max-width: 480px;
+}
+
+.settings-form-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.settings-form-group label {
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.settings-password-input {
+  width: 100%;
+  padding: 12px 14px;
+  color: var(--text-primary);
+  background: var(--input-bg, var(--card-bg));
+  border: 1px solid var(--border-color);
+  border-radius: 10px;
+  font-size: 14px;
+  outline: none;
+  transition: border-color 0.2s ease;
+}
+
+.settings-password-input:focus {
+  border-color: #9470ff;
+}
+
+.settings-password-input::placeholder {
+  color: var(--text-secondary);
+}
+
+.settings-password-submit {
+  align-self: flex-start;
+  padding: 12px 20px;
+  color: #ffffff;
+  background: #7950e8;
+  border: none;
+  border-radius: 10px;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.settings-password-submit:hover:not(:disabled) {
+  background: #6840d5;
+  transform: translateY(-1px);
+}
+
+.settings-password-submit:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.settings-password-message {
+  padding: 12px 14px;
+  border-radius: 10px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.settings-password-message.success {
+  color: #16a34a;
+  background: rgba(22, 163, 74, 0.1);
+  border: 1px solid rgba(22, 163, 74, 0.25);
+}
+
+.settings-password-message.error {
+  color: #ef4444;
+  background: rgba(239, 68, 68, 0.1);
+  border: 1px solid rgba(239, 68, 68, 0.25);
+}
+
+@media (max-width: 600px) {
+  .settings-password-form {
+    max-width: 100%;
+  }
+
+  .settings-password-submit {
+    width: 100%;
+  }
+}
+

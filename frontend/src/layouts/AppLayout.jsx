@@ -1,4 +1,5 @@
-import { NavLink, Outlet } from 'react-router-dom'
+
+import { NavLink, Outlet, useNavigate } from 'react-router-dom'
 import {
   LayoutDashboard,
   ArrowLeftRight,
@@ -43,6 +44,12 @@ const navigation = [
 
 function AppLayout() {
   const { theme, toggleTheme } = useTheme()
+  const navigate = useNavigate()
+
+  const handleLogout = () => {
+    localStorage.removeItem('access_token')
+    navigate('/login', { replace: true })
+  }
 
   return (
     <div className="app-layout">
@@ -92,7 +99,11 @@ function AppLayout() {
             </span>
           </button>
 
-          <button className="sidebar-link logout-button" type="button">
+          <button
+            className="sidebar-link logout-button"
+            type="button"
+            onClick={handleLogout}
+          >
             <LogOut size={19} />
             <span>Logout</span>
           </button>
